@@ -110,6 +110,8 @@ The main comparison is the **mixed minus Bible-only change in final family steer
 
 Read `runs/wiki-comparison/results.md` and `results.json` in the same folder. Repeating the same command resumes from saved model checkpoints and completed evaluations. Use a new `--out` for a different protocol.
 
+A completed CPU pilot used the same three-million-word source pool, three seed pairs and both test domains, with 400 updates, batch size 8 and nine shuffled dictionaries. Held-out Finnish Wikipedia known-word loss improved in each pair. The mixed-minus-Bible family steering advantage over shuffled bridges averaged −0.0031 nats on the original Bible panel, +0.0024 on the original Wikipedia panel, −0.0213 on the fresh Bible panel and −0.0254 on the fresh Wikipedia panel. Both fresh-panel differences were negative in every seed. [Pilot results and settings](results/wiki_pilot.json).
+
 ### What the saved models did to Finnish water
 
 `python3.13 experiments\rescore_families.py` replays the original interventions from the published checkpoints using the original 96 anchors, permutations and test contexts. At step 2,400, the English water direction changed the log probability of the observed Finnish water form by **−0.0677 nats** on 16 examples. This splits into **−0.0100** for the listed water family and **−0.0577** for the observed form within the family. The family-only shuffle mean was **+0.0240** and the native Finnish water push gave **+0.2824** on the family. Across all 12 concepts, family gain was **+0.0754**. The original correct-first counts at steps 0, 400, 1,200 and 2,400 were **1, 0, 2 and 3 of 12**. [Saved checkpoint family scores](results/saved_family_scores.json).
