@@ -119,6 +119,36 @@ Size-matched: the Finnish side is always the New Testament. The English side is 
 * **EQ search** (`rosetta/eq_search.py`): blind, band-by-band widening with sign enumeration, ICP and a label-free "interlock" score. It fails because the score can't see the truth. The true rotation scores 0.082 after ICP; random rotations polished the same way score 0.076–0.080. At this corpus size the two clouds are round enough that almost any rotation interlocks. The code is kept because the failure is the finding.
 * **Skewness sign fix.** If the top axes correspond, only their signs are unknown, and skew could fix them. It doesn't: even axis 1 ends up with the wrong sign (−0.71), so the two languages' distributions along their most shared axis differ in tail shape. 0% after refinement.
 
+## 6. World anchors: let pictures choose the anchors (run on a GPU)
+
+`experiments/world_anchors.py` (code in `rosetta/world.py`). **Not run yet**: the sandbox that built this repo can't reach the images or HuggingFace. It has only passed an end-to-end plumbing test on synthetic data.
+
+The idea follows from sections 2 and 4. Anchors pin the top band, but random anchors stop working once the texts share nothing. So take the anchors from the *world* instead of from a dictionary:
+
+1. [Crossmodal-3600](https://google.github.io/crossmodal-3600): 3600 photos, each captioned **independently** in 36 languages. Nobody translated anything.
+2. Every photo goes through **DINOv2**, an image model trained without any text.
+3. Each caption word, in each language, gets a visual vector: the mean of the photos it was used for. Words used for more than 20% of photos (*a, the, ja*) are dropped because they pick out no picture.
+4. English and Finnish words that are mutual nearest neighbours in picture space become the anchors.
+5. Those anchors pin the top-20 band of the Bible geometry, which then translates everything else.
+6. Graded on the verse-alignment dictionary, and compared with the same number of anchors drawn from that dictionary itself, which are 100% correct by construction.
+7. For Finnish, also with **no shared text** (English OT vs Finnish NT). Random anchors failed there. Can pictures rescue it?
+
+What would count as a result:
+
+* Visual anchors reaching the random-gold baseline means pictures can replace a bilingual dictionary as the Rosetta.
+* Beating random gold in the no-shared-text case would mean the world supplies something that a few translated words do not. That's the claim worth checking, and it may well fail.
+
+### Run it (Windows, from the repo folder)
+
+```bat
+pip install -r requirements-gpu.txt
+python experiments\world_anchors.py
+```
+
+On the first run it downloads the five Bibles (~30 MB) into `data\`, plus Crossmodal-3600 captions and images into `data\xm3600\`. Then it embeds the 3600 photos once, about a minute on an RTX 3060, and caches the features. Results go to `results\world_anchors.md` and `.json`.
+
+Options: `--langs fi` for Finnish only. `--model google/vit-base-patch16-224` uses a label-trained eye instead of the self-supervised one; its labels are English words, so compare the two. `--min-images 2` and `--max-frac 0.3` change which caption words count.
+
 ## Honest ledger
 
 **Known before this repo.** Linear maps between word spaces (Mikolov et al., 2013). Orthogonal Procrustes with CSLS and self-learning (Conneau et al., 2018; Artetxe et al., 2018). Gromov-Wasserstein word translation (Alvarez-Melis & Jaakkola, 2018). The failure of unsupervised methods on small or dissimilar corpora (Søgaard et al., 2018). Neural decipherment of Ugaritic and Linear B against known relatives (Snyder et al., 2010; Luo, Cao & Barzilay, 2019). Dimensionality choices in bilingual lexicon induction have been studied too. I haven't checked whether the per-band picture or low-band anchoring specifically has been reported, so treat novelty as unverified.
@@ -153,6 +183,7 @@ rosetta/corpus.py      verses, string-blind PPMI-SVD embeddings, evaluation-only
 rosetta/align.py       Procrustes, CSLS, self-learning refinement, Gromov-Wasserstein, evaluation
 rosetta/anchored.py    low-band anchor fit (the method that works) and automatic name anchors
 rosetta/eq_search.py   blind band-by-band search (negative result, kept)
-experiments/           run_all.py, size_control.py, report.py
+rosetta/world.py       visual word vectors from independently captioned photos; picture-chosen anchors
+experiments/           run_all.py, size_control.py, report.py, world_anchors.py (GPU)
 results/               JSON outputs behind every table
 ```
