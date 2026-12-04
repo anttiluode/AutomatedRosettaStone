@@ -1,0 +1,112 @@
+# role | English surface forms | Finnish surface forms (space separated)
+test	water waters	vesi veden vettä vedet vesiä vesien vedessä veteen vedellä vedestä
+test	bread breads	leipä leivän leipää leivät leipiä leivästä
+test	fish fishes	kala kalan kalaa kalat kaloja
+test	king kings	kuningas kuninkaan kuningasta kuninkaat kuningasten kuninkaita
+test	blood	veri veren verta veressä verellä
+test	sword swords	miekka miekan miekkaa miekalla miekat
+test	stone stones	kivi kiven kiveä kivet kiviä kivellä
+test	house houses	talo talon taloa talossa taloon huone huoneen huoneessa
+test	hand hands	käsi käden kättä kädet käteen kädessä kädellä
+test	night nights	yö yön yötä yöllä yöt
+test	sheep	lammas lampaan lampaat lampaita lammasten
+test	mountain mountains	vuori vuoren vuorta vuoret vuorella vuorelle
+anchor	god	jumala
+anchor	lord	herra
+anchor	father	isä
+anchor	mother	äiti
+anchor	son	poika
+anchor	daughter	tytär
+anchor	brother	veli
+anchor	sister	sisar
+anchor	man	mies
+anchor	woman	nainen
+anchor	child	lapsi
+anchor	people	kansa
+anchor	name	nimi
+anchor	day	päivä
+anchor	year	vuosi
+anchor	earth	maa
+anchor	heaven	taivas
+anchor	sea	meri
+anchor	city	kaupunki
+anchor	door	ovi
+anchor	gate	portti
+anchor	tree	puu
+anchor	fruit	hedelmä
+anchor	seed	siemen
+anchor	voice	ääni
+anchor	word	sana
+anchor	heart	sydän
+anchor	mouth	suu
+anchor	head	pää
+anchor	eye	silmä
+anchor	ear	korva
+anchor	face	kasvot
+anchor	spirit	henki
+anchor	soul	sielu
+anchor	law	laki
+anchor	priest	pappi
+anchor	prophet	profeetta
+anchor	altar	alttari
+anchor	temple	temppeli
+anchor	sin	synti
+anchor	peace	rauha
+anchor	death	kuolema
+anchor	life	elämä
+anchor	truth	totuus
+anchor	glory	kunnia
+anchor	light	valo
+anchor	darkness	pimeys
+anchor	sun	aurinko
+anchor	moon	kuu
+anchor	gold	kulta
+anchor	silver	hopea
+anchor	oil	öljy
+anchor	wine	viini
+anchor	salt	suola
+anchor	dust	tomu
+anchor	field	pelto
+anchor	horse	hevonen
+anchor	dog	koira
+anchor	bird	lintu
+anchor	lion	leijona
+anchor	servant	palvelija
+anchor	friend	ystävä
+anchor	enemy	vihollinen
+anchor	one	yksi
+anchor	two	kaksi
+anchor	three	kolme
+anchor	four	neljä
+anchor	five	viisi
+anchor	six	kuusi
+anchor	seven	seitsemän
+anchor	ten	kymmenen
+anchor	first	ensimmäinen
+anchor	last	viimeinen
+anchor	good	hyvä
+anchor	great	suuri
+anchor	new	uusi
+anchor	holy	pyhä
+anchor	and	ja
+anchor	if	jos
+anchor	when	kun
+anchor	who	kuka
+anchor	why	miksi
+anchor	where	missä
+anchor	there	siellä
+anchor	here	täällä
+anchor	now	nyt
+anchor	always	aina
+anchor	again	taas
+anchor	abraham	aabraham
+anchor	isaac	iisak
+anchor	jacob	jaakob
+anchor	moses	mooses
+anchor	david	daavid
+anchor	israel	israel
+anchor	egypt	egypti
+anchor	jerusalem	jerusalem
+anchor	aaron	aaron
+anchor	saul	saul
+anchor	jesus	jeesus

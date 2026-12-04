@@ -149,6 +149,30 @@ On the first run it downloads the five Bibles (~30 MB) into `data\`, plus Crossm
 
 Options: `--langs fi` for Finnish only. `--model google/vit-base-patch16-224` uses a label-trained eye instead of the self-supervised one; its labels are English words, so compare the two. `--min-images 2` and `--max-frac 0.3` change which caption words count.
 
+## 7. Train independent predictors and look inside them
+
+From the repository folder on Windows, with PyTorch, NumPy and SciPy installed:
+
+```bat
+python3.13 experiments\neural_alignment.py
+```
+
+This experiment trains three four-block causal transformers from random weights: English, Finnish and a second independent English model. Each learns to predict its own next word. Each language builds its own 8,000-entry vocabulary from training chapters. The program uses existing Bible XMLs in `data` or downloads its own copies. It requires no pictures or pretrained networks. CUDA is selected when PyTorch can use it.
+
+The models learn separately. A fixed chapter split keeps training, calibration and evaluation apart. The experiment saves weights at steps **0, 400, 1200 and 2400** and measures three things at the middle layer (after block two):
+
+1. **Passage geometry.** Compare the pattern of pairwise similarities among 192 English verse openings to the pattern for those same held-out verses in Finnish. Every prefix contains eight observed words. Shuffling verse identities gives the control. Translation, shared topics, and the same narrative can all contribute to this result.
+2. **Answer directions (J-space).** On 32 independently sampled calibration prefixes per model, compute the average derivative of the next-token logits with respect to the last input position's middle state. A word family's direction averages its available surface-form logit directions. Fit an orthogonal map on a fixed list of English/Finnish anchor concepts. Compare the mapped and native directions on **12 separate test concepts**, including water. The JSON reports cosine, shuffled-anchor controls and the rank of each correct family within the 12 candidates.
+3. **Does a transferred direction work?** Just before an actual held-out occurrence, add the mapped English direction to the Finnish middle state and finish the forward pass. Score the change in log probability of the **observed next surface form** (for example, *vettä*). The patch norm is one tenth of the receiver's median calibration-state norm. Compare with 39 shuffled anchor dictionaries, a different held-out concept's push, and the receiver's own direction. Up to 16 distinct test verses contribute per concept, with concepts weighted equally. Inspect the water row alongside the all-concept average. A gain in the observed form's probability may also reflect a boost to the whole word family.
+
+The glossary in `experiments/neural_concepts.tsv` supplies supervision only for fitting and evaluating bridges after LM training. Test words occur naturally during LM training; their translation pairs are held out of the bridge. Finnish forms are matched by exact spelling, so ambiguous forms can occur. English → independent English provides a same-language comparison at every checkpoint. The final checkpoint and aggregate steering score are the primary cross-language comparison. The earlier checkpoints show the trajectory; null probabilities in the JSON are descriptive per comparison.
+
+Read the printed path to **`runs/neural-<timestamp>/results.md`**. The report updates after each checkpoint. The same folder holds `results.json` and all three models' weights and vocabularies. Check that held-out prediction loss drops, then compare state similarity, J-direction cosine and actual steering with their shuffled controls and step-zero values. These measure different outcomes. A shorter CPU check is available:
+
+```bat
+python3.13 experiments\neural_alignment.py --device cpu --steps 0 15 50 --batch 16 --shuffles 5 --contexts 96 --per-word 6
+```
+
 ## Honest ledger
 
 **Known before this repo.** Linear maps between word spaces (Mikolov et al., 2013). Orthogonal Procrustes with CSLS and self-learning (Conneau et al., 2018; Artetxe et al., 2018). Gromov-Wasserstein word translation (Alvarez-Melis & Jaakkola, 2018). The failure of unsupervised methods on small or dissimilar corpora (Søgaard et al., 2018). Neural decipherment of Ugaritic and Linear B against known relatives (Snyder et al., 2010; Luo, Cao & Barzilay, 2019). Dimensionality choices in bilingual lexicon induction have been studied too. I haven't checked whether the per-band picture or low-band anchoring specifically has been reported, so treat novelty as unverified.
