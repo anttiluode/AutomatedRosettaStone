@@ -16,11 +16,13 @@ sys.path.insert(0, str(ROOT))
 from rosetta.neural import Corpus, Predictor, bible, train_steps, validation
 
 
-def concepts(en, fi):
+def concepts(en, fi, extra=None):
     """Fixed human anchors and disjoint, predeclared test families; never infer labels from test verses."""
     bank = []
     used = [set(), set()]
     lines = Path(__file__).with_name("neural_concepts.tsv").read_text(encoding="utf-8").splitlines()
+    if extra is not None:
+        lines.extend(extra.read_text(encoding="utf-8").splitlines())
     for line in lines:
         if not line or line.startswith("#"):
             continue
@@ -115,7 +117,7 @@ def test_examples(corpus, forms, cap, seed):
 
 
 @torch.no_grad()
-def intervention(model, samples, pushes, amplitude, device):
+def intervention(model, samples, pushes, amplitude, device, forms=None):
     """Actual change in log P(observed next surface form) from patching the last input slot."""
     direction = torch.tensor(np.stack(pushes), device=device, dtype=torch.float32)
     result = []
@@ -126,10 +128,18 @@ def intervention(model, samples, pushes, amplitude, device):
         rows = torch.arange(len(pos), device=device)
         target = torch.tensor(target, device=device)
         group = torch.tensor(group, device=device)
+        if forms is not None:
+            family_ids = [torch.tensor(forms[i], device=device) for i in group.tolist()]
+            members = torch.nn.utils.rnn.pad_sequence(family_ids, batch_first=True, padding_value=-1)
         h = model.middle(x)
         def read(state):
             logits = model.output(model.finish(state)[rows, pos])
-            return logits.log_softmax(-1)[rows, target]
+            logp = logits.log_softmax(-1)
+            exact = logp[rows, target]
+            if forms is None:
+                return exact
+            family = logp.gather(1, members.clamp_min(0)).masked_fill(members < 0, -torch.inf)
+            return torch.stack((exact, family.logsumexp(1)), dim=-1)
         baseline = read(h)
         effects = []
         for d in direction:
@@ -140,7 +150,7 @@ def intervention(model, samples, pushes, amplitude, device):
     return np.concatenate(result, axis=1)
 
 
-def steering(model, samples, a, b, n_anchor, labels, scale, permutations, device):
+def steering(model, samples, a, b, n_anchor, labels, scale, permutations, device, forms=None):
     src = a[n_anchor:]
     native = b[n_anchor:]
     fit = src @ rotation(a[:n_anchor], b[:n_anchor])
@@ -152,22 +162,30 @@ def steering(model, samples, a, b, n_anchor, labels, scale, permutations, device
     ranks = 1 + (similarities > similarities.diagonal()[:, None]).sum(axis=1)
     cosine = contrast(float(np.mean(similarities.diagonal())),
                       [float((d * native).sum(1).mean()) for d in pushes[3:]])
-    effects = intervention(model, samples, pushes, scale, device)
+    effects = intervention(model, samples, pushes, scale, device, forms)
     group = np.array([s[0] for s in samples])
-    by_word = {}
-    means = []
-    for i, name in enumerate(labels):
-        mask = group == i
-        if mask.any():
-            scores = effects[:, mask].mean(axis=1).astype(float)
-            means.append(scores)
-            by_word[name] = dict(n=int(mask.sum()), mapped=scores[0], native=scores[1],
-                                 wrong_concept=scores[2], shuffled_mean=float(scores[3:].mean()))
-    avg = np.stack(means).mean(0)
-    return dict(logp_gain=contrast(avg[0], avg[3:]), j_cosine=cosine,
-                j_ranks=dict(zip(labels, ranks.tolist())), j_candidates=len(labels),
-                native=avg[1], wrong_concept=avg[2],
-                patch_norm=scale, concepts=by_word)
+
+    def summary(changes):
+        by_word = {}
+        means = []
+        for i, name in enumerate(labels):
+            mask = group == i
+            if mask.any():
+                scores = changes[:, mask].mean(axis=1).astype(float)
+                means.append(scores)
+                by_word[name] = dict(n=int(mask.sum()), mapped=scores[0], native=scores[1],
+                                     wrong_concept=scores[2], shuffled_mean=float(scores[3:].mean()))
+        avg = np.stack(means).mean(0)
+        return dict(logp_gain=contrast(avg[0], avg[3:]), native=avg[1], wrong_concept=avg[2],
+                    concepts=by_word)
+
+    result = summary(effects if forms is None else effects[:, :, 0])
+    if forms is not None:
+        result["family"] = summary(effects[:, :, 1])
+        result["form_given_family"] = summary(effects[:, :, 0] - effects[:, :, 1])
+    return dict(**result, j_cosine=cosine, j_ranks=dict(zip(labels, ranks.tolist())),
+                j_candidates=len(labels), patch_norm=scale)
+
 
 
 def save_report(out, report):

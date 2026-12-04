@@ -14,7 +14,7 @@ The first pass (Claude, part B below) drifted. Instead of J-space, it built the 
 
 * **J-space transfer between independently trained English and Finnish models: partly yes.** After training, rotated English answer directions raise the probability of the correct held-out Finnish word by +0.080 nats on average. All 39 shuffled dictionaries do worse (+0.009 on average), and so does pushing a different concept (+0.022). Before training it was −0.012. The effect grows with training.
 * **It's uneven.** *Stone, hand, sheep* transfer cleanly (correct concept ranked 1st of 12). *Water, sword, night* go backwards. For the second English model, water transfers fine. So both models have a usable *water* direction, and the English→Finnish rotation is what fails for it.
-* **On the same test, the old word maps still win.** Given the same 96 anchor families, plain co-occurrence maps rank the correct Finnish word first for 9 of 12 held-out concepts (mean rank 1.3), against 4 of 12 (mean rank 4.9) for the J-space bridge. The J-space models are tiny (64 wide, 2,400 steps, one seed), so this is a statement about *these* models, not about J-space as such.
+* **On the same test, the old word maps still win.** Using the fixed glossary (98 usable anchor families for counting, 96 for J-space), plain co-occurrence maps rank the correct Finnish word first for 9 of 12 held-out concepts (mean rank 1.3), against 3 of 12 (mean rank 4.9) for the J-space bridge. The J-space models are tiny (64 wide, 2,400 steps, one seed), so this is a statement about *these* models, not about J-space as such.
 * **Pictures as anchors** find real word pairs, but they orient the Bible vocabulary worse than dictionary anchors do (part 2).
 
 ## 1. Main experiment: J-space between independently trained predictors (Astra)
@@ -84,18 +84,35 @@ How to read it:
 
 | method | correct ranked 1st (of 12) | mean rank | water |
 |---|---:|---:|---:|
-| J-space bridge, tiny trained models | 4 | 4.9 | 11 |
+| J-space bridge, tiny trained models | 3 | 4.9 | 11 |
 | word maps, top 20 axes | 9 | 1.3 | 1 |
 | word maps, all 160 axes | 8 | 1.3 | 1 |
 | chance | 1 | 6.5 | – |
 
 This is not a fair fight in the other direction either. The word maps saw the whole Bible, including the test verses, while the neural models trained on a chapter split. But it shows what the J-space route has to beat. *Water* is easy for counting and hard for these models, so the water failure belongs to the models, not to the language pair.
 
-### Next steps for the J-space route
+### Controlled Wikipedia comparison
 
-* **More seeds.** One run cannot show how stable the per-concept pattern is.
-* **Bigger and longer-trained models,** until Finnish loss comes down. The paper's regime is large pretrained models.
-* **The same 12-way ranking at every checkpoint,** to see whether J-space retrieval catches up with or passes the word maps as the models learn.
+From the repository folder on Windows:
+
+```bat
+python3.13 -m pip install pyarrow
+python3.13 experiments\wiki_comparison.py
+```
+
+The previous neural run's PyTorch, NumPy and SciPy environment is sufficient apart from PyArrow. The script downloads the first shard of each 2023-11-01 English and Finnish Wikipedia edition (about 742 MB in total). Each language contributes a reproducible sample of three million training words plus 250,000 words from held-out articles. Article IDs and the pinned dataset revision are saved with the run. [Source and licensing](https://huggingface.co/datasets/wikimedia/wikipedia).
+
+Compare a Bible-only pair with a Bible-plus-Wikipedia pair at the same model size (four blocks, width 64) and identical budget (2,400 updates of 48 windows with 32 prediction targets each). In the mixed arm, half of each batch comes from Wikipedia. Both arms use the same fixed Bible-training vocabularies, paired initial weights for each language, and three independent initialization seeds. All seeds share the data schedule. These choices isolate the change in reading material; Wikipedia words outside the frozen dictionary map to the unknown token. The code reports vocabulary coverage and held-out losses by language and domain. The counting maps use the exact sampled training windows, including multiplicity, the same vocabulary and the same anchor and test forms as the neural maps. Their scores refer to the final training budget.
+
+At each checkpoint (0, 400, 1,200 and 2,400 updates) both arms retrieve translations on the original panel and an additional panel declared in `fresh_concepts.tsv`. Each panel is ranked separately. Of 12 additional families, 10 have forms in both frozen vocabularies; boat and road are omitted from both methods. Interventions use held-out Bible chapters and independently held-out Wikipedia articles. Exact-form gain splits into family gain (the combined probability of all listed in-vocabulary forms) and the observed form's conditional gain within that family. The finite glossary can miss valid Finnish forms. The shuffled-anchor, wrong-concept and native-direction controls use the same held-out instances.
+
+The main comparison is the **mixed minus Bible-only change in final family steering above its shuffled control**, paired by seed and reported for each panel and test domain. Check exact-form steering, held-out prediction loss and translation ranking alongside it. The initial and intermediate checkpoints track development. With three seeds, show individual paired differences as well as their mean.
+
+Read `runs/wiki-comparison/results.md` and `results.json` in the same folder. Repeating the same command resumes from saved model checkpoints and completed evaluations. Use a new `--out` for a different protocol.
+
+### What the saved models did to Finnish water
+
+`python3.13 experiments\rescore_families.py` replays the original interventions from the published checkpoints using the original 96 anchors, permutations and test contexts. At step 2,400, the English water direction changed the log probability of the observed Finnish water form by **−0.0677 nats** on 16 examples. This splits into **−0.0100** for the listed water family and **−0.0577** for the observed form within the family. The family-only shuffle mean was **+0.0240** and the native Finnish water push gave **+0.2824** on the family. Across all 12 concepts, family gain was **+0.0754**. The original correct-first counts at steps 0, 400, 1,200 and 2,400 were **1, 0, 2 and 3 of 12**. [Saved checkpoint family scores](results/saved_family_scores.json).
 
 ## 2. Pictures as anchors (side experiment)
 

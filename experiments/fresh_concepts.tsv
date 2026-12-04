@@ -1,0 +1,13 @@
+# Additional families fixed before evaluating the Wikipedia experiment.
+test	river rivers	joki joen jokea joet joessa joesta jokeen
+test	boat boats	vene veneen venettä veneessä veneet veneeseen
+test	road roads	tie tien tietä tiellä tielle tiet teitä
+test	grass	ruoho ruohon ruohoa ruohot ruohossa
+test	rain rains	sade sateen sadetta sateessa sateet
+test	wind winds	tuuli tuulen tuulta tuulet tuulessa
+test	forest forests	metsä metsän metsää metsässä metsät metsään
+test	bone bones	luu luun luuta luut luita luiden
+test	foot feet	jalka jalan jalkaa jalat jalkoja jalalla
+test	iron	rauta raudan rautaa raudasta
+test	tower towers	torni tornin tornia tornit tornissa
+test	lake lakes	järvi järven järveä järvet järvessä järveen
