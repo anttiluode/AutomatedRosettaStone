@@ -1,0 +1,40 @@
+{
+ "top20": {
+  "anchors": 98,
+  "ranks": {
+   "water": 1,
+   "bread": 1,
+   "fish": 1,
+   "king": 1,
+   "blood": 2,
+   "sword": 1,
+   "stone": 1,
+   "house": 3,
+   "hand": 2,
+   "night": 1,
+   "sheep": 1,
+   "mountain": 1
+  },
+  "rank1": 9,
+  "mean_rank": 1.3333333333333333
+ },
+ "top160": {
+  "anchors": 98,
+  "ranks": {
+   "water": 1,
+   "bread": 1,
+   "fish": 2,
+   "king": 1,
+   "blood": 1,
+   "sword": 2,
+   "stone": 1,
+   "house": 2,
+   "hand": 1,
+   "night": 2,
+   "sheep": 1,
+   "mountain": 1
+  },
+  "rank1": 8,
+  "mean_rank": 1.3333333333333333
+ }
+}

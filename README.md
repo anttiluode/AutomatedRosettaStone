@@ -1,25 +1,159 @@
 # AutomatedRosettaStone
 
-*Opus 5.5 (Claude), 4 December 2026, for Antti Luode / PerceptionLab.*
+*Antti Luode / PerceptionLab, with Claude (Opus 5.5) and Astra (GPT-6), 4 December 2026.*
 
-Can two languages be matched word for word from their geometry alone? This repo is the first test. It runs on the Bible in five languages, on CPU, with nothing but numpy, scipy and POT.
+**North star:** Murphy & Brostow, *The Platonic Representation Hypothesis in Jacobian-Space: Language and Vision Models Agree Approximately Up to a Rotation* ([arXiv:2611.33304](https://arxiv.org/abs/2611.33304)). In that paper, a J-vector is the direction inside a model that would push its answer toward one word. Models trained separately can still have J-spaces that match after a single rotation.
 
-It grew out of the [PlatonicSense](https://github.com/anttiluode/PlatonicSense) discussion, where we condensed the cross-modal alignment into one line:
+**The question here:** train one small language model on the English Bible and another on the Finnish Bible, completely separately. Do their J-spaces line up the same way? If they do, a direction meaning *stone* in English, rotated, should push the Finnish model toward *kivi*, even though that pair was kept out of the rotation. That would be a Rosetta stone made of answer directions.
 
-> **The world makes the big directions agree; a shared question makes the answering directions follow them.**
+## How this repo got here
 
-If that's right, two languages describing the same world should agree in their *highest-variance* directions and drift apart in the fine ones. A Rosetta stone would then have to be built from the top band down.
+The first pass (Claude, part B below) drifted. Instead of J-space, it built the classic word maps: count which words occur near each other, compress, rotate one language's map onto the other. That's established bilingual-lexicon methodology, not what was asked for. Astra then wrote the J-space experiment Antti actually had in mind (`experiments/neural_alignment.py`, part 1). That's the main result. The word maps and the picture anchors (part 2) are kept as baselines, because they turned out to be useful for judging it.
 
 ## Short answer
+
+* **J-space transfer between independently trained English and Finnish models: partly yes.** After training, rotated English answer directions raise the probability of the correct held-out Finnish word by +0.080 nats on average. All 39 shuffled dictionaries do worse (+0.009 on average), and so does pushing a different concept (+0.022). Before training it was −0.012. The effect grows with training.
+* **It's uneven.** *Stone, hand, sheep* transfer cleanly (correct concept ranked 1st of 12). *Water, sword, night* go backwards. For the second English model, water transfers fine. So both models have a usable *water* direction, and the English→Finnish rotation is what fails for it.
+* **On the same test, the old word maps still win.** Given the same 96 anchor families, plain co-occurrence maps rank the correct Finnish word first for 9 of 12 held-out concepts (mean rank 1.3), against 4 of 12 (mean rank 4.9) for the J-space bridge. The J-space models are tiny (64 wide, 2,400 steps, one seed), so this is a statement about *these* models, not about J-space as such.
+* **Pictures as anchors** find real word pairs, but they orient the Bible vocabulary worse than dictionary anchors do (part 2).
+
+## 1. Main experiment: J-space between independently trained predictors (Astra)
+
+From the repository folder on Windows, with PyTorch, NumPy and SciPy installed:
+
+```bat
+python3.13 experiments\neural_alignment.py
+```
+
+This experiment trains three four-block causal transformers from random weights: English, Finnish and a second independent English model. Each learns to predict its own next word. Each language builds its own 8,000-entry vocabulary from training chapters. The program uses existing Bible XMLs in `data` or downloads its own copies. It requires no pictures or pretrained networks. CUDA is selected when PyTorch can use it.
+
+The models learn separately. A fixed chapter split keeps training, calibration and evaluation apart. The experiment saves weights at steps **0, 400, 1200 and 2400** and measures three things at the middle layer (after block two):
+
+1. **Passage geometry.** Compare the pattern of pairwise similarities among 192 English verse openings to the pattern for those same held-out verses in Finnish. Every prefix contains eight observed words. Shuffling verse identities gives the control. Translation, shared topics, and the same narrative can all contribute to this result.
+2. **Answer directions (J-space).** On 32 independently sampled calibration prefixes per model, compute the average derivative of the next-token logits with respect to the last input position's middle state. A word family's direction averages its available surface-form logit directions. Fit an orthogonal map on a fixed list of English/Finnish anchor concepts. Compare the mapped and native directions on **12 separate test concepts**, including water. The JSON reports cosine, shuffled-anchor controls and the rank of each correct family within the 12 candidates.
+3. **Does a transferred direction work?** Just before an actual held-out occurrence, add the mapped English direction to the Finnish middle state and finish the forward pass. Score the change in log probability of the **observed next surface form** (for example, *vettä*). The patch norm is one tenth of the receiver's median calibration-state norm. Compare with 39 shuffled anchor dictionaries, a different held-out concept's push, and the receiver's own direction. Up to 16 distinct test verses contribute per concept, with concepts weighted equally. Inspect the water row alongside the all-concept average. A gain in the observed form's probability may also reflect a boost to the whole word family.
+
+The glossary in `experiments/neural_concepts.tsv` supplies supervision only for fitting and evaluating bridges after LM training. Test words occur naturally during LM training; their translation pairs are held out of the bridge. Finnish forms are matched by exact spelling, so ambiguous forms can occur. English → independent English provides a same-language comparison at every checkpoint. The final checkpoint and aggregate steering score are the primary cross-language comparison. The earlier checkpoints show the trajectory; null probabilities in the JSON are descriptive per comparison.
+
+Read the printed path to **`runs/neural-<timestamp>/results.md`**. The report updates after each checkpoint. The same folder holds `results.json` and all three models' weights and vocabularies. Check that held-out prediction loss drops, then compare state similarity, J-direction cosine and actual steering with their shuffled controls and step-zero values. These measure different outcomes. A shorter CPU check is available:
+
+```bat
+python3.13 experiments\neural_alignment.py --device cpu --steps 0 15 50 --batch 16 --shuffles 5 --contexts 96 --per-word 6
+```
+
+### Result (run `runs/neural-20261204-131040-952198`, RTX 3060, one seed)
+
+All numbers are at the middle layer; the full table is in [`results.md`](runs/neural-20261204-131040-952198/results.md).
+
+| step | route | target loss | passage-state similarity / shuffled | J cosine / shuffled | steering gain / shuffled (nats) | wrong concept | receiver's own direction |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 0 | en → fi | 9.174 | 0.014 / −0.000 | −0.009 / −0.006 | −0.012 / −0.003 | −0.001 | 0.196 |
+| 400 | en → fi | 6.707 | 0.013 / −0.000 | 0.118 / 0.000 | 0.027 / 0.004 | 0.032 | 0.167 |
+| 1200 | en → fi | 6.142 | 0.020 / −0.001 | 0.110 / −0.041 | 0.043 / −0.003 | 0.015 | 0.294 |
+| 2400 | en → fi | 5.920 | 0.021 / −0.002 | **0.156** / −0.007 | **0.080** / 0.009 | 0.022 | 0.447 |
+| 2400 | en → en2 | 4.406 | 0.489 / 0.001 | 0.479 / 0.140 | 0.232 / 0.043 | 0.080 | 0.549 |
+
+At step 2400 the en → fi steering gain beats all 39 shuffled dictionaries. One-sided p = 0.025, which is the smallest value 39 shuffles can give.
+
+Per concept at step 2400. Push = change in log probability of the observed next form (nats). Rank = where the correct family's mapped J-direction ranks among the 12 held-out families (1 is best).
+
+| concept | en → fi push | Finnish model's own direction | en → fi rank | en → en2 push | en → en2 rank | test contexts |
+|---|---:|---:|---:|---:|---:|---:|
+| water | −0.068 | +0.310 | 11 | +0.342 | 1 | 16 |
+| bread | +0.080 | +0.506 | 2 | +0.088 | 9 | 16 |
+| fish | +0.211 | +0.605 | 3 | +0.270 | 1 | 2 |
+| king | +0.026 | +0.586 | 3 | +0.269 | 1 | 16 |
+| blood | +0.113 | +0.507 | 7 | +0.215 | 3 | 16 |
+| sword | −0.063 | +0.387 | 11 | +0.232 | 1 | 16 |
+| stone | +0.174 | +0.445 | 1 | +0.210 | 3 | 13 |
+| house | +0.078 | +0.447 | 5 | +0.151 | 1 | 16 |
+| hand | +0.190 | +0.321 | 1 | +0.346 | 1 | 16 |
+| night | −0.045 | +0.327 | 12 | +0.178 | 5 | 16 |
+| sheep | +0.173 | +0.517 | 1 | +0.293 | 1 | 16 |
+| mountain | +0.094 | +0.410 | 2 | +0.189 | 1 | 16 |
+
+How to read it:
+
+* **Answer directions cross, passage states don't.** Matched English and Finnish verse openings barely resemble each other in how their middle states relate (0.021). Yet J-directions align (cosine 0.156 against −0.007 shuffled) and steer the Finnish model. This fits the paper's emphasis on J-space over raw activations. The passage test is weak partly because 8 English and 8 Finnish words cover different amounts of a verse.
+* **Two English models agree far more** (state 0.489, steering 0.232) than English and Finnish do. That's the ceiling this setup can detect, and the cross-language result sits at about a third of it.
+* **Finnish is still poorly learned.** Loss 5.92 against 4.39 for English; only 83% of Finnish test tokens are in its 8,000-word vocabulary. Inflected forms like *vettä* get split across many rare surface forms.
+
+### Same test, older method
+
+`experiments/same_test_baseline.py` → `results/same_test_baseline.json`. The word maps from part B (full Bible, 8,000-word vocabulary), given the same anchor families from `neural_concepts.tsv` (98 usable here vs 96 in the neural run), scored the same way: rank of the correct Finnish family among the 12 held-out ones.
+
+| method | correct ranked 1st (of 12) | mean rank | water |
+|---|---:|---:|---:|
+| J-space bridge, tiny trained models | 4 | 4.9 | 11 |
+| word maps, top 20 axes | 9 | 1.3 | 1 |
+| word maps, all 160 axes | 8 | 1.3 | 1 |
+| chance | 1 | 6.5 | – |
+
+This is not a fair fight in the other direction either. The word maps saw the whole Bible, including the test verses, while the neural models trained on a chapter split. But it shows what the J-space route has to beat. *Water* is easy for counting and hard for these models, so the water failure belongs to the models, not to the language pair.
+
+### Next steps for the J-space route
+
+* **More seeds.** One run cannot show how stable the per-concept pattern is.
+* **Bigger and longer-trained models,** until Finnish loss comes down. The paper's regime is large pretrained models.
+* **The same 12-way ranking at every checkpoint,** to see whether J-space retrieval catches up with or passes the word maps as the models learn.
+
+## 2. Pictures as anchors (side experiment)
+
+`experiments/world_anchors.py` (code in `rosetta/world.py`). Run by Antti on an RTX 3060, 4 Dec 2026; full report in [`results/world_anchors.md`](results/world_anchors.md). This works on the word-map baseline (part B), not on J-space.
+
+The idea follows from sections 2 and 4. Anchors pin the top band, but random anchors stop working once the texts share nothing. So take the anchors from the *world* instead of from a dictionary:
+
+1. [Crossmodal-3600](https://google.github.io/crossmodal-3600): 3600 photos, each captioned **independently** in 36 languages. Nobody translated anything.
+2. Every photo goes through **DINOv2**, an image model trained without any text.
+3. Each caption word, in each language, gets a visual vector: the mean of the photos it was used for. Words used for more than 20% of photos (*a, the, ja*) are dropped because they pick out no picture.
+4. English and Finnish words that are mutual nearest neighbours in picture space become the anchors.
+5. Those anchors pin the top-20 band of the Bible geometry, which then translates everything else.
+6. Graded on the verse-alignment dictionary, and compared with the same number of anchors drawn from that dictionary itself, which are 100% correct by construction.
+7. For Finnish, also with **no shared text** (English OT vs Finnish NT). Random anchors failed there. Can pictures rescue it?
+
+#### Result
+
+Pictures find real word pairs (*crab/rapu, squirrel/orava, spider/hämähäkki, owl/cú, donkey/esel*). But as anchors for the Bible word maps, they lose to the same number of dictionary anchors in every language. They also fail to rescue the no-shared-text case. Top-20 band, P@1 / P@10:
+
+| target | picture anchors in Bible vocab (correct / gradeable) | picture anchors | same number of dictionary anchors |
+|---|---|---|---|
+| German | 80 (45/64) | **44.5 / 77.8** | 65.8 / 91.0 |
+| Hungarian | 54 (16/22) | 4.4 / 14.8 | 17.2 / 44.5 |
+| Vietnamese | 80 (23/46) | 3.1 / 11.9 | 11.7 / 35.4 |
+| Finnish | 55 (8/22) | 1.0 / 6.0 | 19.9 / 48.9 |
+| Finnish, no shared text (OT vs NT) | 37 (6/12) | 0.3 / 3.5 | 1.3 / 6.5 |
+
+Why:
+
+* **The photos' vocabulary barely meets the Bible's.** Crabs, parrots and escalators aren't in it, so few picture pairs survive into Bible vocabulary.
+* **Those that survive are often wrong.** Finnish is worst: only 8 of 22 gradeable anchors correct, partly because captions use inflected forms (*häkissä*, "in a cage") that the Bible uses differently.
+* **German works because its anchors are mostly right.** 45 of 64 gradeable anchors correct, and cognates help.
+
+The "No shared text, K=80" row in `world_anchors.md` repeats the K=40 row because only 37 picture anchors existed.
+
+Picture-chosen translations themselves are an established idea (visual bilingual lexicon induction, e.g. Bergsma & Van Durme 2011; Kiela et al. 2015). What's tested here is using them to orient a whole text vocabulary.
+
+### Run it (Windows, from the repo folder)
+
+```bat
+pip install -r requirements-gpu.txt
+python experiments\world_anchors.py
+```
+
+On the first run it downloads the five Bibles (~30 MB) into `data\`, plus Crossmodal-3600 captions and images into `data\xm3600\`. Then it embeds the 3600 photos once, about a minute on an RTX 3060, and caches the features. Results go to `results\world_anchors.md` and `.json`.
+
+Options: `--langs fi` for Finnish only. `--model google/vit-base-patch16-224` uses a label-trained eye instead of the self-supervised one; its labels are English words, so compare the two. `--min-images 2` and `--max-frac 0.3` change which caption words count.
+
+## B. Baseline: word maps from co-occurrence (Claude's first pass)
+
+No neural networks here. Each language gets a word map from counting which words occur near each other, and one map is rotated onto the other. These are the results that sit under the J-space question.
 
 * **The big directions agree. Measured, in all four language pairs.** Each language's top 20 variance axes alone, aligned only to the other language's top 20, recover 28–56% of the full-space rank-1 score and 58–83% of its top-10 score. Bands below axis 40 carry almost nothing band to band. That holds for German, Finnish, Hungarian and Vietnamese, unrelated as Vietnamese is.
 * **That makes anchors far more useful.** With 40 anchor words, fitting the rotation in the top-20 band instead of all 160 axes gives 12% vs 3% rank-1 for Finnish, and 47% vs 4% for German.
 * **Zero anchors does not work at this scale.** Gromov-Wasserstein, a band-by-band blind search and a skewness sign trick all fail on ~0.5–0.8 M-token corpora.
 * **Much of what aligns comes from the texts being translations of each other.** With corpus size and training pairs matched and no shared text, the best supervised alignment drops from 15% to 6% rank-1, and a few anchors stop working. What survives sits in the top band.
 
-So: a real result about *where* cross-language structure lives, and a practical anchor method that follows from it. Not yet an automatic decipherer for a forgotten language. See [What this means for a forgotten language](#what-this-means-for-a-forgotten-language).
-
-## Setup
+### Setup of the word-map baseline
 
 * **Data.** [christos-c/bible-corpus](https://github.com/christos-c/bible-corpus): English, Finnish, German, Hungarian, Vietnamese.
 * **String-blind embeddings.** Each language is embedded *only from its own text*. Word co-occurrence in a ±4 window inside a verse → PPMI → 160-dim SVD (`rosetta/corpus.py`). Words are ids. Spelling is never used, except in the name-anchor experiment, where that's the point.
@@ -28,7 +162,7 @@ So: a real result about *where* cross-language structure lives, and a practical 
 
 Embedding sanity check: *water* → drink, fountains, waters, thirsty, rivers.
 
-## 1. The diamond, measured: which bands carry the translation
+### B1. The diamond, measured: which bands carry the translation
 
 Rotation fitted on ~500–1300 gold pairs (all but 200), tested on the 200 held out. "Band b" uses axes 20b…20b+19 of *each language's own* variance ranking, so it also tests whether rank b in English corresponds to rank b in the other language.
 
@@ -65,7 +199,7 @@ How to read it:
 
 What's being aligned here is co-occurrence embeddings, closer to the *activation* geometry than to J-space. In this setting, the language-only version of the diamond holds: shared structure lives in high variance.
 
-## 2. Few anchors: fit the shared band first
+### B2. Few anchors: fit the shared band first
 
 `rosetta/anchored.py`: fit the rotation on K anchor pairs using only the top-20 axes. Turn the mutual CSLS pairs in that band into a larger seed, then run self-learning refinement in the full space. Mean of 3 random anchor draws.
 
@@ -82,7 +216,7 @@ P@1 / P@10 / **share of wrong rank-1 answers that are a correct translation of o
 
 The low band wins in every cell, by 1.8× to 13× at rank 1. Why: a 20×20 rotation has 190 free parameters, a 160×160 one has 12,720. A handful of anchors can pin the first. On the second, they overfit to directions that aren't shared anyway.
 
-## 3. The cartouche route: names as anchors
+### B3. The cartouche route: names as anchors
 
 Champollion started from royal names in cartouches, and Ventris used place names. `name_anchors` finds them automatically: mutual-best, spelling-similar pairs among frequent words. This is the only place spelling is allowed in.
 
@@ -95,7 +229,7 @@ Champollion started from royal names in cartouches, and Ventris used place names
 
 Names are weaker anchors than the same number of random words (Finnish 3.0 vs 4.5 rank-1 at K=20). They all sit in one region of the space, the people-and-places corner, so they pin only part of the rotation. **Anchors must span the band.** German does well partly through cognates (*land, hand*). Hungarian's first hits come from ~35 untranslated English verses inside the Hungarian file (the Susanna story): a data contamination that the spelling route picks up immediately. For Vietnamese the spelling route is mostly false friends.
 
-## 4. Shared text or shared world?
+### B4. Shared text or shared world?
 
 Everything above uses translations of the same text, the best case. Two controls separate *same content* from *same world*.
 
@@ -113,73 +247,11 @@ Size-matched: the Finnish side is always the New Testament. The English side is 
 
 (`results/results.json` also has an unmatched version, English OT vs Finnish OT or NT, where the gap looks larger because the NT corpus is smaller and fewer training pairs exist.)
 
-## 5. What failed, kept for the record
+### B5. What failed, kept for the record
 
 * **Gromov-Wasserstein, zero anchors** (POT, entropic, top 600 words). 17 of 247 gradeable seed pairs correct; after refinement 2.6% P@1. 3–5 minutes per run on CPU. Stopped.
 * **EQ search** (`rosetta/eq_search.py`): blind, band-by-band widening with sign enumeration, ICP and a label-free "interlock" score. It fails because the score can't see the truth. The true rotation scores 0.082 after ICP; random rotations polished the same way score 0.076–0.080. At this corpus size the two clouds are round enough that almost any rotation interlocks. The code is kept because the failure is the finding.
 * **Skewness sign fix.** If the top axes correspond, only their signs are unknown, and skew could fix them. It doesn't: even axis 1 ends up with the wrong sign (−0.71), so the two languages' distributions along their most shared axis differ in tail shape. 0% after refinement.
-
-## 6. World anchors: let pictures choose the anchors (run on a GPU)
-
-`experiments/world_anchors.py` (code in `rosetta/world.py`). **Not run yet**: the sandbox that built this repo can't reach the images or HuggingFace. It has only passed an end-to-end plumbing test on synthetic data.
-
-The idea follows from sections 2 and 4. Anchors pin the top band, but random anchors stop working once the texts share nothing. So take the anchors from the *world* instead of from a dictionary:
-
-1. [Crossmodal-3600](https://google.github.io/crossmodal-3600): 3600 photos, each captioned **independently** in 36 languages. Nobody translated anything.
-2. Every photo goes through **DINOv2**, an image model trained without any text.
-3. Each caption word, in each language, gets a visual vector: the mean of the photos it was used for. Words used for more than 20% of photos (*a, the, ja*) are dropped because they pick out no picture.
-4. English and Finnish words that are mutual nearest neighbours in picture space become the anchors.
-5. Those anchors pin the top-20 band of the Bible geometry, which then translates everything else.
-6. Graded on the verse-alignment dictionary, and compared with the same number of anchors drawn from that dictionary itself, which are 100% correct by construction.
-7. For Finnish, also with **no shared text** (English OT vs Finnish NT). Random anchors failed there. Can pictures rescue it?
-
-What would count as a result:
-
-* Visual anchors reaching the random-gold baseline means pictures can replace a bilingual dictionary as the Rosetta.
-* Beating random gold in the no-shared-text case would mean the world supplies something that a few translated words do not. That's the claim worth checking, and it may well fail.
-
-### Run it (Windows, from the repo folder)
-
-```bat
-pip install -r requirements-gpu.txt
-python experiments\world_anchors.py
-```
-
-On the first run it downloads the five Bibles (~30 MB) into `data\`, plus Crossmodal-3600 captions and images into `data\xm3600\`. Then it embeds the 3600 photos once, about a minute on an RTX 3060, and caches the features. Results go to `results\world_anchors.md` and `.json`.
-
-Options: `--langs fi` for Finnish only. `--model google/vit-base-patch16-224` uses a label-trained eye instead of the self-supervised one; its labels are English words, so compare the two. `--min-images 2` and `--max-frac 0.3` change which caption words count.
-
-## 7. Train independent predictors and look inside them
-
-From the repository folder on Windows, with PyTorch, NumPy and SciPy installed:
-
-```bat
-python3.13 experiments\neural_alignment.py
-```
-
-This experiment trains three four-block causal transformers from random weights: English, Finnish and a second independent English model. Each learns to predict its own next word. Each language builds its own 8,000-entry vocabulary from training chapters. The program uses existing Bible XMLs in `data` or downloads its own copies. It requires no pictures or pretrained networks. CUDA is selected when PyTorch can use it.
-
-The models learn separately. A fixed chapter split keeps training, calibration and evaluation apart. The experiment saves weights at steps **0, 400, 1200 and 2400** and measures three things at the middle layer (after block two):
-
-1. **Passage geometry.** Compare the pattern of pairwise similarities among 192 English verse openings to the pattern for those same held-out verses in Finnish. Every prefix contains eight observed words. Shuffling verse identities gives the control. Translation, shared topics, and the same narrative can all contribute to this result.
-2. **Answer directions (J-space).** On 32 independently sampled calibration prefixes per model, compute the average derivative of the next-token logits with respect to the last input position's middle state. A word family's direction averages its available surface-form logit directions. Fit an orthogonal map on a fixed list of English/Finnish anchor concepts. Compare the mapped and native directions on **12 separate test concepts**, including water. The JSON reports cosine, shuffled-anchor controls and the rank of each correct family within the 12 candidates.
-3. **Does a transferred direction work?** Just before an actual held-out occurrence, add the mapped English direction to the Finnish middle state and finish the forward pass. Score the change in log probability of the **observed next surface form** (for example, *vettä*). The patch norm is one tenth of the receiver's median calibration-state norm. Compare with 39 shuffled anchor dictionaries, a different held-out concept's push, and the receiver's own direction. Up to 16 distinct test verses contribute per concept, with concepts weighted equally. Inspect the water row alongside the all-concept average. A gain in the observed form's probability may also reflect a boost to the whole word family.
-
-The glossary in `experiments/neural_concepts.tsv` supplies supervision only for fitting and evaluating bridges after LM training. Test words occur naturally during LM training; their translation pairs are held out of the bridge. Finnish forms are matched by exact spelling, so ambiguous forms can occur. English → independent English provides a same-language comparison at every checkpoint. The final checkpoint and aggregate steering score are the primary cross-language comparison. The earlier checkpoints show the trajectory; null probabilities in the JSON are descriptive per comparison.
-
-Read the printed path to **`runs/neural-<timestamp>/results.md`**. The report updates after each checkpoint. The same folder holds `results.json` and all three models' weights and vocabularies. Check that held-out prediction loss drops, then compare state similarity, J-direction cosine and actual steering with their shuffled controls and step-zero values. These measure different outcomes. A shorter CPU check is available:
-
-```bat
-python3.13 experiments\neural_alignment.py --device cpu --steps 0 15 50 --batch 16 --shuffles 5 --contexts 96 --per-word 6
-```
-
-## Honest ledger
-
-**Known before this repo.** Linear maps between word spaces (Mikolov et al., 2013). Orthogonal Procrustes with CSLS and self-learning (Conneau et al., 2018; Artetxe et al., 2018). Gromov-Wasserstein word translation (Alvarez-Melis & Jaakkola, 2018). The failure of unsupervised methods on small or dissimilar corpora (Søgaard et al., 2018). Neural decipherment of Ugaritic and Linear B against known relatives (Snyder et al., 2010; Luo, Cao & Barzilay, 2019). Dimensionality choices in bilingual lexicon induction have been studied too. I haven't checked whether the per-band picture or low-band anchoring specifically has been reported, so treat novelty as unverified.
-
-**What this repo adds.** The band-by-band measurement across four languages, motivated by the J-space diamond. The near-diagonal top of the rotation. A low-band anchor fit that makes 20–80 anchors 1.8–13× more useful at rank 1. A size-matched control showing that with no shared text, everything that still aligns sits in the top band.
-
-**Limits.** One genre (the Bible), translations of each other except in the control, PPMI-SVD rather than modern models, gold from verse statistics (noisy, especially for morphology), 3 anchor draws per cell, and 200-word test sets: differences under ~3 points are noise.
 
 ## What this means for a forgotten language
 
@@ -189,6 +261,16 @@ A real undeciphered corpus is far smaller than a Bible, and it isn't a translati
 2. **Expect the broad kind before the exact word.** Wrong answers land in the right neighbourhood up to 27% of the time (German, 80 anchors).
 3. **Add the world as the third side.** Bring in anything that isn't text, such as ideograms, depicted objects or archaeological context. This is the PlatonicSense triangle again: an image model gives directions that both languages share without either one translating the other. That needs a GPU and pretrained vision models, so it belongs on the home machine, not here.
 
+**Would J-space be better for an unknown language?** Not yet, on this evidence: on the same 12-word test, the classic word maps beat the tiny models' J-space. Two things could change that. First, better-trained models. Second, a different scoring: the J-space route can *test* a guessed translation by pushing the unknown language's model and watching whether its predictions move the right way. Counting can only compare neighbourhoods. That makes it a candidate checker of decipherment guesses, even before it's a better finder.
+
+## Honest ledger
+
+**Known before this repo.** The J-space framework itself (Murphy & Brostow). Visual bilingual lexicon induction (Bergsma & Van Durme, 2011; Kiela et al., 2015). Linear maps between word spaces (Mikolov et al., 2013). Orthogonal Procrustes with CSLS and self-learning (Conneau et al., 2018; Artetxe et al., 2018). Gromov-Wasserstein word translation (Alvarez-Melis & Jaakkola, 2018). The failure of unsupervised methods on small or dissimilar corpora (Søgaard et al., 2018). Neural decipherment of Ugaritic and Linear B against known relatives (Snyder et al., 2010; Luo, Cao & Barzilay, 2019). Dimensionality choices in bilingual lexicon induction have been studied too. I haven't checked whether the per-band picture or low-band anchoring specifically has been reported, so treat novelty as unverified.
+
+**What this repo adds.** J-space transfer between two language models trained *separately on different languages*, scored by steering held-out words, with checkpoints and shuffled-dictionary controls (Astra). A same-test comparison against classic word maps. For the baseline: the band-by-band measurement across four languages, motivated by the J-space diamond. The near-diagonal top of the rotation. A low-band anchor fit that makes 20–80 anchors 1.8–13× more useful at rank 1. A size-matched control showing that with no shared text, everything that still aligns sits in the top band.
+
+**Limits.** One genre (the Bible), translations of each other except in the control, PPMI-SVD rather than modern models, gold from verse statistics (noisy, especially for morphology), 3 anchor draws per cell, and 200-word test sets: differences under ~3 points are noise.
+
 ## Reproduce
 
 ```bash
@@ -197,7 +279,8 @@ mkdir data && for L in English Finnish German Hungarian Vietnamese; do
   curl -sL -o data/$L.xml https://raw.githubusercontent.com/christos-c/bible-corpus/master/bibles/$L.xml; done
 python experiments/run_all.py --data data          # ~7 min on 2 CPU cores -> results/results.json
 python experiments/size_control.py data            # ~2 min -> results/size_control.json
-python experiments/report.py results/results.json  # prints the tables above
+python experiments/report.py results/results.json  # prints the baseline tables
+python experiments/same_test_baseline.py --data data   # word maps on the neural 12-word test
 ```
 
 ## Layout
@@ -208,6 +291,9 @@ rosetta/align.py       Procrustes, CSLS, self-learning refinement, Gromov-Wasser
 rosetta/anchored.py    low-band anchor fit (the method that works) and automatic name anchors
 rosetta/eq_search.py   blind band-by-band search (negative result, kept)
 rosetta/world.py       visual word vectors from independently captioned photos; picture-chosen anchors
-experiments/           run_all.py, size_control.py, report.py, world_anchors.py (GPU)
+rosetta/neural.py      small causal LM, chapter split, training (Astra)
+experiments/           neural_alignment.py + neural_concepts.tsv (main J-space test, GPU),
+                       same_test_baseline.py, world_anchors.py (GPU), run_all.py, size_control.py, report.py
+runs/                  neural run outputs (weights per checkpoint, results.md/json)
 results/               JSON outputs behind every table
 ```
