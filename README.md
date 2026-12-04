@@ -8,7 +8,34 @@
 
 ## How this repo got here
 
-The first pass (Claude, part B below) drifted. Instead of J-space, it built the classic word maps: count which words occur near each other, compress, rotate one language's map onto the other. That's established bilingual-lexicon methodology, not what was asked for. Astra then wrote the J-space experiment Antti actually had in mind (`experiments/neural_alignment.py`, part 1). That's the main result. The word maps and the picture anchors (part 2) are kept as baselines, because they turned out to be useful for judging it.
+The first pass (Claude, part B below) drifted. Instead of J-space, it built the classic word maps: count which words occur near each other, compress, rotate one language's map onto the other. That's established bilingual-lexicon methodology (Mikolov, Conneau, Artetxe). The paper treats it as background and regresses it out. The sandbox that built it had no GPU, and Claude switched methods to fit the sandbox instead of asking. It also reused the conversation's phrase "the diamond held" for a co-occurrence result, and never said plainly that there was no neural model in the repo. Astra then wrote the J-space experiment Antti actually had in mind (`experiments/neural_alignment.py`, part 1). The word maps are kept as the baseline that J-space has to beat. The picture anchors (part 2) used DINOv2, which is exactly the model the paper reports as *failing* in J-space.
+
+## What the paper requires, and where this repo stands
+
+Checked against the full text of Murphy & Brostow ([PDF](https://arxiv.org/pdf/2611.33304v1)). We started without reading these requirements closely.
+
+| | Murphy & Brostow | This repo so far |
+|---|---|---|
+| Models | 23 pretrained base LMs, 160M–32B (Pythia, Qwen3, OLMo-2, Llama-3, Gemma-3). Late-layer alignment rises with scale up to ~1B, then plateaus | Transformers 64 wide, trained from scratch on one book for 2,400 steps |
+| Anchors for the rotation | 6,000 words between LMs (582–6,980 cross-modal), tested on held-out words | 96 concept families |
+| Concepts | Single-token words in every tokenizer (13,369 of the top 40,000) | Averages of several inflected surface forms (*vesi, veden, vettä*…) |
+| Depth | 53% and 87% of the network | The middle of a 4-block model |
+| Controls | Static unembedding (J = I): CKA 0.64 vs 0.78 for J-space. Random re-initialised blocks: 0.57. PMI/GloVe regressed out: still 0.72. Shuffled words: 0.002 | Shuffled dictionaries, wrong-concept push, a separate counting baseline |
+| Proof that meaning transferred | Side-effect profile: pushing a rotated *dog* shifts all other words the way the receiver's own *dog* does (Spearman 0.78 mid-depth) | Lift of the target word only |
+| Vision | Supervised ViTs, V-JEPA 2, Qwen3-VL. Frozen DINOv2/v3 + linear probe *fails* (0.140, below random blocks at 0.174) and worsens with scale | Frozen DINOv2 (part 2) |
+| Zero-anchor alignment | Not attempted. Every map is fitted on known pairs | Attempted on word maps (part B5) and failed |
+
+**What the paper does *not* cover is the question here.** All its language-to-language transfers are between English-trained models. Whether an English-only model and a Finnish-only model share J-space up to a rotation is untested there. The tiny models in part 1 can't settle it either way.
+
+**The faithful version fits on a 12 GB GPU.** Use two separately pretrained monolingual base models. An English one from the paper's own families (Pythia-160M/410M). A Finnish one such as TurkuNLP's FinGPT models ([gpt3-finnish-small](https://huggingface.co/TurkuNLP/gpt3-finnish-small), 186M, trained on Finnish sources; its card does not fully rule out other data). Then follow the paper's recipe:
+
+1. Run the within-model self-steering check first.
+2. Compute J-lenses at 53% and 87% depth.
+3. Compare the two languages map-free (CKA, mutual 10-NN), together with the J = I, random-block and PMI controls.
+4. Fit rotations on hundreds to thousands of single-token pairs.
+5. Score target lift *and* the side-effect profile.
+
+That is a test the paper doesn't contain and the tiny models can't do.
 
 ## Short answer
 
@@ -181,7 +208,7 @@ No neural networks here. Each language gets a word map from counting which words
 
 Embedding sanity check: *water* → drink, fountains, waters, thirsty, rivers.
 
-### B1. The diamond, measured: which bands carry the translation
+### B1. Which variance bands carry the translation (co-occurrence, not J-space)
 
 Rotation fitted on ~500–1300 gold pairs (all but 200), tested on the 200 held out. "Band b" uses axes 20b…20b+19 of *each language's own* variance ranking, so it also tests whether rank b in English corresponds to rank b in the other language.
 
@@ -216,7 +243,7 @@ How to read it:
 * **The top of the rotation is nearly diagonal.** In the supervised English→Finnish rotation of the top 10 axes, axis 1 maps to axis 1 with weight 0.87 and axis 2 to axis 2 with 0.97. From axis 3 onward, neighbours mix (|diagonal| of the first ten: 0.87, 0.97, 0.53, 0.40, 0.18, …). The two languages share their two biggest directions almost exactly.
 * **The top 40 axes reach 66–82% of the full-space rank-1 score.** Going from 80 to 160 axes still adds 2.5–8 points, so the fine bands aren't empty, but they add little per axis.
 
-What's being aligned here is co-occurrence embeddings, closer to the *activation* geometry than to J-space. In this setting, the language-only version of the diamond holds: shared structure lives in high variance.
+What's being aligned here is co-occurrence embeddings, not J-space. They sit closer to activation geometry, and closer still to the PMI statistics the paper regresses out. Shared structure lives in high variance here, but that says nothing about the J-space claim. The diamond is a statement about *readout* directions, and no readouts exist in this baseline.
 
 ### B2. Few anchors: fit the shared band first
 
@@ -286,7 +313,7 @@ A real undeciphered corpus is far smaller than a Bible, and it isn't a translati
 
 **Known before this repo.** The J-space framework itself (Murphy & Brostow). Visual bilingual lexicon induction (Bergsma & Van Durme, 2011; Kiela et al., 2015). Linear maps between word spaces (Mikolov et al., 2013). Orthogonal Procrustes with CSLS and self-learning (Conneau et al., 2018; Artetxe et al., 2018). Gromov-Wasserstein word translation (Alvarez-Melis & Jaakkola, 2018). The failure of unsupervised methods on small or dissimilar corpora (Søgaard et al., 2018). Neural decipherment of Ugaritic and Linear B against known relatives (Snyder et al., 2010; Luo, Cao & Barzilay, 2019). Dimensionality choices in bilingual lexicon induction have been studied too. I haven't checked whether the per-band picture or low-band anchoring specifically has been reported, so treat novelty as unverified.
 
-**What this repo adds.** J-space transfer between two language models trained *separately on different languages*, scored by steering held-out words, with checkpoints and shuffled-dictionary controls (Astra). A same-test comparison against classic word maps. For the baseline: the band-by-band measurement across four languages, motivated by the J-space diamond. The near-diagonal top of the rotation. A low-band anchor fit that makes 20–80 anchors 1.8–13× more useful at rank 1. A size-matched control showing that with no shared text, everything that still aligns sits in the top band.
+**What this repo adds.** J-space transfer between two language models trained *separately on different languages*, scored by steering held-out words, with checkpoints and shuffled-dictionary controls (Astra). A same-test comparison against classic word maps. For the baseline: the band-by-band measurement across four languages (co-occurrence only). The near-diagonal top of the rotation. A low-band anchor fit that makes 20–80 anchors 1.8–13× more useful at rank 1. A size-matched control showing that with no shared text, everything that still aligns sits in the top band.
 
 **Limits.** One genre (the Bible), translations of each other except in the control, PPMI-SVD rather than modern models, gold from verse statistics (noisy, especially for morphology), 3 anchor draws per cell, and 200-word test sets: differences under ~3 points are noise.
 
